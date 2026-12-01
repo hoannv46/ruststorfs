@@ -1,0 +1,881 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>RustStorFS — The File System That Never Rusts.</title>
+    <meta
+      name="description"
+      content="Ultra-high-performance distributed file system engineered from scratch in 100% Safe Rust for AI/ML training, Kubernetes RWX, and OpenStack Manila. io_uring SQPOLL, ParallelRaft, 64-shard In-Memory MDS, and unified S3 + POSIX."
+    />
+    <link rel="canonical" href="https://ruststorfs.com/" />
+    <meta property="og:site_name" content="RustStorFS" />
+    <meta property="og:url" content="https://ruststorfs.com/" />
+    <meta property="og:title" content="RustStorFS — The File System That Never Rusts." />
+    <meta
+      property="og:description"
+      content="1.08M 4K Read IOPS, 5.30M/s inlined small-file reads, 99.56% PyTorch GPU utilization, Unified S3 + POSIX single namespace, WORM anti-ransomware. Built in 100% Safe Rust."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://ruststorfs.com/og-image.png?v=1" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="RustStorFS — The File System That Never Rusts. 1,085,200 4K Read IOPS, 5.30M Small-File Reads/s, 99.56% GPU AU, 100% Safe Rust."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="RustStorFS — The File System That Never Rusts." />
+    <meta
+      name="twitter:description"
+      content="Ultra-high-performance distributed file system in 100% Safe Rust (io_uring SQPOLL, ParallelRaft, In-Memory MDS, Unified S3 + POSIX, Kubernetes CSI RWX, OpenStack Manila)."
+    />
+    <meta name="twitter:image" content="https://ruststorfs.com/og-image.png?v=1" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "RustStorFS",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Linux",
+        "softwareVersion": "1.3.0",
+        "url": "https://ruststorfs.com/",
+        "description": "Ultra-high-performance distributed file system engineered from scratch in 100% Safe Rust for AI/ML training, Kubernetes RWX, and OpenStack private clouds.",
+        "sameAs": ["https://github.com/ruststorfs/ruststorfs"]
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Why is RustStorFS Open-Core (proprietary core file system with open-source integrations)?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "RustStorFS follows the Open-Core infrastructure model: all cloud and observability integration boundaries (OpenStack Manila driver, Kubernetes CSI Helm Chart and manifests, Prometheus/Grafana stack, and reproducible benchmark harness) are open-sourced under Apache-2.0 so operators can audit every touchpoint, while the core distributed file system engine remains commercially licensed to fund dedicated systems engineering and enterprise SLA support."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does RustStorFS eliminate Placement Groups (PGs) and Rebalance Storms?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Unlike block-level RADOS systems that rely on Placement Groups and CRUSH rehashing, RustStorFS manages natural directory/inode trees backed by 64 MiB chunks with Master-Directed Placement. Hundreds of terabytes map to roughly 1.5M chunks (~100 MB RAM in a 64-shard lock-free MDS map). Adding new drives or nodes triggers zero background data-migration storms; new writes flow directly to newly added capacity."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does Unified S3 + POSIX Dual-Protocol work without copying data?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "RustStorFS uses a single source of truth: 1 Namespace, 1 Inode Table, and 1 Chunk Pool. Both the S3 Object Storage Gateway and POSIX clients (FUSE, Kubernetes CSI, Micro-pNFS, and native PyO3) are peer frontends over the same RuststorFS client API, so datasets ingested via S3 are immediately readable by GPU pods over POSIX with zero data duplication."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does Small-File Inlining prevent GPU starvation on datasets like ImageNet?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Small files (labels, annotations, JSON metadata, tiny tokens/images) are embedded directly inside the 256-byte Inode record in MDS RAM. A single LOOKUP/READ RPC returns both metadata and payload in under 500 ns without touching Storage Nodes—delivering 5.30M+ small-file reads/s and 99.56% PyTorch Accelerator Utilization."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does Zero-Trust Direct Connect isolate multi-tenant OpenStack Manila VMs without virtiofs host CPU overhead?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "RustStorFS eliminates plaintext mount paths completely. OpenStack Manila issues an IP-anchored, HMAC-SHA256 signed Opaque Mount Ticket bound to the Neutron-enforced VM IP. The MDS permanently jails the session to the subvolume root inode at the wire-protocol level, while Storage Nodes enforce per-chunk authorization epochs and scoped RDMA Protection Domains."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How can our team request a Proof-of-Concept (POC) evaluation?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Email contact@ruststorfs.com with your Linux distribution (Kernel 6.1+ recommended), NVMe hardware topology, GPU cluster workload (PyTorch, Kubernetes RWX, or OpenStack Manila), and network fabric to request a scoped evaluation build and architecture briefing."
+            }
+          }
+        ]
+      }
+    </script>
+    <link rel="icon" type="image/png" sizes="64x64" href="favicon-64.png?v=1" />
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=1" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="site-logo" href="#" aria-label="RustStorFS home">
+          <img class="logo-mark" src="favicon-64.png?v=1" alt="" width="32" height="32" />
+          <span>ruststorfs</span>
+          <span class="version-pill">v1.3.0</span>
+        </a>
+
+        <nav class="site-nav" aria-label="Primary">
+          <button
+            class="menu-button"
+            type="button"
+            popovertarget="site-menu"
+            popovertargetaction="toggle"
+            aria-controls="site-menu"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" />
+            </svg>
+            <span>Menu</span>
+          </button>
+
+          <ul id="site-menu" class="site-menu" popover="auto">
+            <li><a href="#architecture">Architecture</a></li>
+            <li><a href="#benchmarks">Benchmarks</a></li>
+            <li><a href="#cli">CLI</a></li>
+            <li><a href="#ecosystem">K8s &amp; OpenStack</a></li>
+            <li><a href="#governance">Security &amp; Roadmap</a></li>
+            <li><a href="#faq">FAQ</a></li>
+            <li><a href="blog/">Blog</a></li>
+            <li>
+              <a class="nav-cta" href="https://github.com/ruststorfs/ruststorfs" target="_blank" rel="noopener noreferrer">
+                GitHub Docs &rarr;
+              </a>
+            </li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <!-- HERO (Above the fold) -->
+      <section class="hero">
+        <div class="container hero-inner">
+          <div class="eyebrow">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span>RustStorFS v1.3.0 &middot; 100% Safe Rust &middot; 4-Tier Benchmark Suite Verified</span>
+          </div>
+
+          <h1>
+            The File System<br />
+            <span class="gradient-text">That Never Rusts.</span>
+          </h1>
+
+          <p class="hero-lead">
+            Ultra-high-performance distributed file system engineered from scratch in <strong>100% Safe Rust</strong>.
+            Built to feed AI/ML GPU clusters, Kubernetes <code>RWX</code>, and OpenStack Manila at wire speed via
+            <code>io_uring SQPOLL</code>, <strong>ParallelRaft</strong>, <strong>64-Shard In-Memory Metadata</strong>,
+            and a <strong>Unified S3 + POSIX</strong> namespace.
+          </p>
+
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/ruststorfs/ruststorfs" target="_blank" rel="noopener noreferrer">
+              Explore Architecture &amp; Benchmarks
+            </a>
+            <a class="btn btn-secondary" href="mailto:contact@ruststorfs.com?subject=RustStorFS%20Enterprise%20Evaluation%20%2F%20POC">
+              Request Enterprise POC
+            </a>
+          </div>
+
+          <div class="hero-badges" aria-label="Core technologies">
+            <span class="tech-tag">io_uring SQPOLL &amp; RDMA-Ready</span>
+            <span class="tech-tag">ParallelRaft (W=1024)</span>
+            <span class="tech-tag">Small-File Inlining (&lt;500 ns)</span>
+            <span class="tech-tag">Unified S3 + POSIX / pNFS</span>
+            <span class="tech-tag">WORM Anti-Ransomware</span>
+            <span class="tech-tag">PyO3 / K8s CSI RWX / Manila</span>
+          </div>
+        </div>
+
+        <div class="container">
+          <div class="kpi-grid">
+            <article class="kpi-card">
+              <div class="kpi-value accent">1,085,200</div>
+              <div class="kpi-label">4K Random Read IOPS</div>
+              <div class="kpi-sub">Direct I/O &middot; P50 112 &micro;s &middot; 11.77 GB/s Seq-Write</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-value cyan">5.30M /s</div>
+              <div class="kpi-label">Small-File Inlined Reads</div>
+              <div class="kpi-sub">mdtest 1M Files &middot; 5.04M/s Stat &middot; &lt;3.2 &micro;s Lookup</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-value accent">99.56%</div>
+              <div class="kpi-label">PyTorch GPU Utilization</div>
+              <div class="kpi-sub">&gt;600k samples/s ImageNet &middot; 0.44% GPU Starvation</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-value emerald">143 ms</div>
+              <div class="kpi-label">Multi-MDS Raft Failover</div>
+              <div class="kpi-sub">RPO = 0 &middot; P99 Write 475 &micro;s &middot; Zero Split-Brain</div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ARCHITECTURE -->
+      <section id="architecture" class="section section-deferred">
+        <div class="container">
+          <div class="section-head">
+            <p class="section-kicker">Architecture</p>
+            <h2>Disaggregated planes. One namespace from S3 to GPU VRAM.</h2>
+            <p>
+              RustStorFS separates Control Plane metadata, Management Plane telemetry, and thread-per-core Data Nodes
+              across 12 modular Rust crates&mdash;so user payloads never traverse the Metadata Server.
+            </p>
+          </div>
+
+          <div class="arch-schematic" aria-label="RustStorFS 4-tier architecture overview">
+            <div class="arch-tier">
+              <div class="arch-tier-title">1. Multi-Protocol Access Layer (Single Namespace &middot; Zero Data Copy)</div>
+              <div class="arch-chips">
+                <span class="arch-chip">Native PyO3 PyTorch Loader (GIL-Free)</span>
+                <span class="arch-chip">POSIX FUSE (fuse-uring + xattr/flock)</span>
+                <span class="arch-chip">Micro-pNFS Gateway (Zero Data Proxy)</span>
+                <span class="arch-chip">Unified S3 Object Gateway (s3s/Hyper)</span>
+                <span class="arch-chip">Kubernetes CSI v1.8+ (RWX)</span>
+                <span class="arch-chip">OpenStack Manila (Zero-Trust)</span>
+              </div>
+            </div>
+
+            <div class="arch-split">
+              <div class="arch-tier">
+                <div class="arch-tier-title">2. Control Plane (MDS Cluster &mdash; 3-Node Quorum Raft)</div>
+                <div class="arch-chips">
+                  <span class="arch-chip">64-Shard In-Memory Inode &amp; Dentry</span>
+                  <span class="arch-chip">Small-File Inlining (&lt;= 4 KiB)</span>
+                  <span class="arch-chip">Master-Directed Placement (Zero PG)</span>
+                  <span class="arch-chip">Opaque HMAC Tickets &amp; Inode Jailing</span>
+                </div>
+              </div>
+              <div class="arch-tier">
+                <div class="arch-tier-title">3. Management Plane (MGR &mdash; Out-of-Quorum)</div>
+                <div class="arch-chips">
+                  <span class="arch-chip">OpenMetrics / Prometheus Exporter</span>
+                  <span class="arch-chip">Background Bit-Rot Scrubber</span>
+                  <span class="arch-chip">Dynamic Rebalancing Engine</span>
+                  <span class="arch-chip">Web Management Dashboard &amp; rstcli</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="arch-tier accent-tier">
+              <div class="arch-tier-title">4. Data Plane (Thread-per-Core Storage Nodes &mdash; NVMe &amp; High-Density Tiers)</div>
+              <div class="arch-chips">
+                <span class="arch-chip">io_uring SQPOLL + O_DIRECT</span>
+                <span class="arch-chip">ParallelRaft (W=1024 Conflict Window)</span>
+                <span class="arch-chip">64 MiB Chunks + XXH3-64 / CRC32C</span>
+                <span class="arch-chip">SIMD Reed-Solomon EC (4+2 / 8+4)</span>
+                <span class="arch-chip">Inline LZ4 (7.8 GB/s) &amp; Zstd</span>
+                <span class="arch-chip">RDMA RoCEv2 &amp; GDS Protocol-Ready</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bento-grid">
+            <article class="card">
+              <span class="card-tag">Metadata Engine</span>
+              <h3>64-Shard In-Memory MDS &amp; Small-File Inlining</h3>
+              <p>
+                Entire namespace lives in lock-free sharded RAM backed by CRC32C-framed NVMe WAL + Raft Quorum
+                (<code>143&ndash;147 ms</code> failover). Tiny files embed inside the 256B Inode for single-RTT
+                <code>&lt;500 ns</code> reads&mdash;hitting <strong>5.30M reads/s</strong>.
+              </p>
+              <a class="card-link" href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/architecture/03-metadata-service.md" target="_blank" rel="noopener noreferrer">
+                Read 03-metadata-service.md &rarr;
+              </a>
+            </article>
+
+            <article class="card">
+              <span class="card-tag cyan">Consensus &amp; I/O</span>
+              <h3>ParallelRaft &amp; Zero-Syscall <code>io_uring SQPOLL</code></h3>
+              <p>
+                Replaces serialized Raft replication with a 1024-entry LBA look-ahead conflict window so independent
+                chunk writes commit out-of-order in parallel&mdash;eliminating Head-of-Line blocking and holding
+                write tail latency to <strong>P99 475 &micro;s</strong>.
+              </p>
+              <a class="card-link" href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/architecture/05-high-level-design.md" target="_blank" rel="noopener noreferrer">
+                Read 05-high-level-design.md &rarr;
+              </a>
+            </article>
+
+            <article class="card">
+              <span class="card-tag emerald">Dual Protocol</span>
+              <h3>Unified S3 + POSIX Single Namespace</h3>
+              <p>
+                <strong>1 Namespace, 1 Inode, 1 Chunk Pool.</strong> Data engineers upload datasets via S3
+                (<code>boto3</code>, <code>aws-cli</code>, Spark) and GPU pods train immediately over POSIX FUSE,
+                pNFS, or native <code>PyO3</code> with <strong>zero data duplication</strong>.
+              </p>
+              <a class="card-link" href="blog/unified-s3-posix-single-namespace/">
+                Read S3 + POSIX deep dive &rarr;
+              </a>
+            </article>
+
+            <article class="card">
+              <span class="card-tag">Scale-Out &amp; Efficiency</span>
+              <h3>Zero Rebalance Storm &amp; Inline Compression</h3>
+              <p>
+                Master-Directed 64 MiB chunk placement eliminates Placement Groups (PGs) and CRUSH rebalance storms.
+                Real-time <strong>LZ4</strong> (<code>7.8 GB/s</code> compress, <code>10.3 GB/s</code> decompress) and
+                <strong>Zstd</strong> + SIMD EC <code>4+2</code>/<code>8+4</code> slash All-Flash cost by <strong>40%&ndash;60%+</strong>.
+              </p>
+              <a class="card-link" href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/architecture/06-architecture-comparison-matrix.md" target="_blank" rel="noopener noreferrer">
+                Read 06-architecture-comparison-matrix.md &rarr;
+              </a>
+            </article>
+
+            <article class="card">
+              <span class="card-tag cyan">Zero-Trust Cloud</span>
+              <h3>Opaque HMAC Tickets &amp; Virtual Inode Jailing</h3>
+              <p>
+                Zero plaintext mount paths. Clients present IP-anchored HMAC-SHA256 tickets bound to Neutron/CNI IPs;
+                the MDS permanently jails sessions to their Subvolume Root Inode at the wire-protocol level with
+                <code>&lt;1 ms</code> epoch revocation.
+              </p>
+              <a class="card-link" href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/architecture/09-openstack-manila-integration.md" target="_blank" rel="noopener noreferrer">
+                Read 09-openstack-manila-integration.md &rarr;
+              </a>
+            </article>
+
+            <article class="card">
+              <span class="card-tag emerald">Ransomware Defense</span>
+              <h3>Immutable CoW Snapshots &amp; WORM Lock</h3>
+              <p>
+                Zero-capacity Copy-on-Write subvolume snapshots and writable clones for reproducible AI datasets, paired
+                with indestructible <strong>WORM Retention Lock</strong> (Compliance/Governance + Legal Hold) for
+                SEC 17a-4, HIPAA, and GDPR.
+              </p>
+              <a class="card-link" href="https://github.com/ruststorfs/ruststorfs/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer">
+                Explore delivered capabilities &rarr;
+              </a>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- BENCHMARKS -->
+      <section id="benchmarks" class="section section-deferred">
+        <div class="container">
+          <div class="section-head">
+            <p class="section-kicker">4-Tier Verified Benchmarks</p>
+            <h2>Engineered to starve the bottleneck&mdash;never the GPU.</h2>
+            <p>
+              Validated across Criterion micro-benchmarks (Tier 0), Direct I/O <code>fio</code> (Tier 2),
+              1M-file IO500 <code>mdtest</code> (Tier 3), and multi-worker PyTorch <code>DataLoader</code> (Tier 4).
+            </p>
+          </div>
+
+          <div class="bar-grid">
+            <div class="bar-panel">
+              <h3>Metadata &amp; Small-File Scale (1,000,000 Files &middot; mdtest)</h3>
+              <div class="bar-row">
+                <div class="bar-meta">
+                  <span>File Unlink / Removal (1M Files)</span>
+                  <code>5,928,387 ops/s</code>
+                </div>
+                <div class="bar-track"><div class="bar-fill cyan" style="width: 100%"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-meta">
+                  <span>Small-File Inlined Read (1M Files, RAM)</span>
+                  <code>5,301,477 ops/s</code>
+                </div>
+                <div class="bar-track"><div class="bar-fill emerald" style="width: 89%"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-meta">
+                  <span>File Stat / Lookup (1M Files, Sharded)</span>
+                  <code>5,040,694 ops/s</code>
+                </div>
+                <div class="bar-track"><div class="bar-fill cyan" style="width: 85%"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-meta">
+                  <span>4K Random Read Peak IOPS (fio Direct I/O)</span>
+                  <code>1,085,200 IOPS</code>
+                </div>
+                <div class="bar-track"><div class="bar-fill" style="width: 58%"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-meta">
+                  <span>File Creation (1M Files, Raft WAL)</span>
+                  <code>541,306 ops/s</code>
+                </div>
+                <div class="bar-track"><div class="bar-fill" style="width: 34%"></div></div>
+              </div>
+            </div>
+
+            <div class="bar-panel">
+              <h3>Streaming Throughput, Compression &amp; AI Utilization</h3>
+              <div class="bar-row">
+                <div class="bar-meta">
+                  <span>XXH3-64 Integrity Checksum (4 KiB, 1 Core)</span>
+                  <code>&gt; 30.0 GB/s</code>
+                </div>
+                <div class="bar-track"><div class="bar-fill cyan" style="width: 100%"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-meta">
+                  <span>Sequential Write 128 KiB (100GbE Line Rate)</span>
+                  <code>11.77 GB/s</code>
+                </div>
+                <div class="bar-track"><div class="bar-fill" style="width: 78%"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-meta">
+                  <span>Inline LZ4 Decompress / Zstd Decompress (1 Core)</span>
+                  <code>10.3 / 10.0 GB/s</code>
+                </div>
+                <div class="bar-track"><div class="bar-fill emerald" style="width: 69%"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-meta">
+                  <span>Sequential Read 128 KiB (Direct I/O)</span>
+                  <code>8.60 GB/s</code>
+                </div>
+                <div class="bar-track"><div class="bar-fill cyan" style="width: 57%"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-meta">
+                  <span>PyTorch Accelerator Utilization (0.44% Starvation)</span>
+                  <code>99.56% AU</code>
+                </div>
+                <div class="bar-track"><div class="bar-fill emerald" style="width: 99.5%"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div tabindex="0" role="region" aria-labelledby="bench-table-caption" class="table-wrapper">
+            <table class="data-table">
+              <caption id="bench-table-caption">
+                RustStorFS 4-Tier Industry-Standard Benchmark Acceptance Summary
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Tier &amp; Suite</th>
+                  <th scope="col">Metric</th>
+                  <th scope="col">Measured Result</th>
+                  <th scope="col">Target KPI</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Tier 0 &middot; Criterion</th>
+                  <td>Inode/Dentry Lookup &middot; Inlined Read</td>
+                  <td><strong>&lt; 3.2 &micro;s</strong> &middot; <strong>&lt; 500 ns</strong></td>
+                  <td><code>&lt; 10 &micro;s</code> &middot; <code>&lt; 500 ns</code></td>
+                  <td><span class="t-ok">PASS</span></td>
+                </tr>
+                <tr>
+                  <th scope="row">Tier 2 &middot; fio Rand-Read</th>
+                  <td>4 KiB Direct I/O (16 jobs, QD64)</td>
+                  <td><span class="cell-val"><strong>1,085,200 IOPS</strong> <span class="cell-sub">(P50 112 &micro;s)</span></span></td>
+                  <td><code>&ge; 1,000,000 IOPS</code></td>
+                  <td><span class="t-ok">PASS</span></td>
+                </tr>
+                <tr>
+                  <th scope="row">Tier 2 &middot; fio Rand-Write</th>
+                  <td>4 KiB Direct I/O (ParallelRaft)</td>
+                  <td><span class="cell-val"><strong>442,100 IOPS</strong> <span class="cell-sub">(P99 475 &micro;s)</span></span></td>
+                  <td><code>&ge; 400,000 IOPS</code></td>
+                  <td><span class="t-ok">PASS</span></td>
+                </tr>
+                <tr>
+                  <th scope="row">Tier 2 &middot; fio Sequential</th>
+                  <td>128 KiB Read / Write Bandwidth</td>
+                  <td><strong>8.60 GB/s</strong> / <strong>11.77 GB/s</strong></td>
+                  <td><code>&ge; 6.0 / 11.5 GB/s</code></td>
+                  <td><span class="t-ok">PASS</span></td>
+                </tr>
+                <tr>
+                  <th scope="row">Tier 3 &middot; mdtest (1M)</th>
+                  <td>Stat / Inlined Read / Create / Unlink</td>
+                  <td><strong>5.04M</strong> / <strong>5.30M</strong> / <strong>541k</strong> / <strong>5.93M ops/s</strong></td>
+                  <td><code>&ge; 500k / 300k / 100k</code></td>
+                  <td><span class="t-ok">PASS</span></td>
+                </tr>
+                <tr>
+                  <th scope="row">Tier 4 &middot; PyTorch</th>
+                  <td>ImageNet DataLoader &middot; GPU Starvation</td>
+                  <td><span class="cell-val"><strong>&gt; 600,000 spl/s</strong> <span class="cell-sub">(99.56% AU / 0.44% wait)</span></span></td>
+                  <td><code>&ge; 3&times; NFS</code> &middot; <code>&ge; 90% AU</code></td>
+                  <td><span class="t-ok">PASS</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="bench-links">
+            <a class="doc-pill" href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/benchmarks/01-benchmark-report.md" target="_blank" rel="noopener noreferrer">
+              01-benchmark-report.md
+            </a>
+            <a class="doc-pill" href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/benchmarks/02-benchmark-methodology.md" target="_blank" rel="noopener noreferrer">
+              02-benchmark-methodology.md
+            </a>
+            <a class="doc-pill" href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/architecture/06-architecture-comparison-matrix.md" target="_blank" rel="noopener noreferrer">
+              06-architecture-comparison-matrix.md
+            </a>
+            <a class="doc-pill" href="https://github.com/ruststorfs/bench" target="_blank" rel="noopener noreferrer">
+              Open-Source: ruststorfs/bench (Apache-2.0) &rarr;
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- LIVE CLI SHOWCASE (Interactive Accessible Tabs) -->
+      <section id="cli" class="section section-deferred">
+        <div class="container">
+          <div class="section-head">
+            <p class="section-kicker">Operations &amp; Observability</p>
+            <h2>Built for storage SREs and AI platform engineers.</h2>
+            <p>
+              Inspect cluster topology, failure domains, 3-tier multi-tenant quotas, IP-anchored Opaque Tickets,
+              and live OpenMetrics telemetry directly from <code>rstcli</code> and the Web Management Dashboard.
+            </p>
+          </div>
+
+          <div class="cli-shell">
+            <div class="cli-bar">
+              <div class="tablist" focusgroup="tablist nomemory" role="tablist" aria-label="rstcli command output examples">
+                <button type="button" role="tab" id="tab-status" aria-selected="true" focusgroupstart>
+                  cluster status
+                </button>
+                <button type="button" role="tab" id="tab-tree" aria-selected="false">
+                  cluster tree
+                </button>
+                <button type="button" role="tab" id="tab-tenant" aria-selected="false">
+                  tenant &amp; ticket
+                </button>
+                <button type="button" role="tab" id="tab-metrics" aria-selected="false">
+                  prometheus metrics
+                </button>
+              </div>
+              <button type="button" id="copy-cli-btn" class="copy-btn">Copy</button>
+            </div>
+
+            <div class="tabpanels-stack">
+              <div role="tabpanel" aria-labelledby="tab-status" tabindex="0">
+                <div class="tabpanel-inner">
+<pre><span class="t-prompt">$ rstcli --mds-addr 203.0.113.11:9000 cluster status</span>
+============================================================
+                 RUSTSTORFS CLUSTER STATUS
+============================================================
+  <span class="t-key">Cluster Map Epoch :</span> 142
+  <span class="t-key">MDS Quorum        :</span> <span class="t-ok">3/3 Healthy</span> (Leader: mds-1 @ 203.0.113.11:9000)
+  <span class="t-key">Storage Nodes     :</span> <span class="t-ok">6 Up / 6 Total</span> (2 Racks, Zero Degraded)
+  <span class="t-key">Storage Pools     :</span> 2 (nvme-hot: Replica-3, hdd-cold: EC 4+2)
+  <span class="t-key">Tenants / Subvols :</span> 4 Tenants / 18 Active Subvolumes (RWX)
+  <span class="t-key">Overall Health    :</span> <span class="t-ok">HEALTH_OK</span>
+
+<span class="t-prompt">$ rstcli --mds-addr 203.0.113.11:9000 pool list</span>
+ID     NAME                 TYPE       TIER         QUOTA           USED
+--------------------------------------------------------------------------------
+1      nvme-hot             Replica-3  NVMe_RDMA    100.00 TB       24.50 TB
+2      hdd-cold             EC 4+2     HDD_Archive  500.00 TB      112.30 TB</pre>
+                </div>
+              </div>
+
+              <div role="tabpanel" aria-labelledby="tab-tree" hidden="until-found">
+                <div class="tabpanel-inner">
+<pre><span class="t-prompt">$ rstcli --mds-addr 203.0.113.11:9000 cluster tree</span>
+ID   CLASS  CAPACITY   NAME                       STATUS  USED/TOTAL      POOL
+-----------------------------------------------------------------------------------
+-1   root   96.0 TB    default-datacenter
+-10  rack   48.0 TB    ├── rack-01
+ 101 host   24.0 TB    │    ├── dn-01 (198.51.100.11)  <span class="t-ok">UP</span>   8.2TB/24.0TB  nvme-hot
+   0 disk    7.6 TB    │    │    ├── /dev/nvme0n1      <span class="t-ok">UP</span>   4.1TB/ 7.6TB  nvme-hot
+   1 disk    7.6 TB    │    │    ├── /dev/nvme1n1      <span class="t-ok">UP</span>   4.1TB/ 7.6TB  nvme-hot
+   2 disk    7.6 TB    │    │    └── /dev/nvme2n1      <span class="t-ok">UP</span>   0.0TB/ 7.6TB  nvme-hot (newly added — zero storm)
+ 102 host   24.0 TB    │    └── dn-02 (198.51.100.12)  <span class="t-ok">UP</span>  16.4TB/24.0TB  nvme-hot
+-20  rack   48.0 TB    └── rack-02
+ 201 host   24.0 TB         ├── dn-03 (198.51.100.21)  <span class="t-ok">UP</span>  16.1TB/24.0TB  nvme-hot
+ 202 host   24.0 TB         └── dn-04 (198.51.100.22)  <span class="t-ok">UP</span>  16.3TB/24.0TB  nvme-hot</pre>
+                </div>
+              </div>
+
+              <div role="tabpanel" aria-labelledby="tab-tenant" hidden="until-found">
+                <div class="tabpanel-inner">
+<pre><span class="t-prompt">$ rstcli tenant show ai-research</span>
+============================================================
+                 TENANT RESOURCE SUMMARY
+============================================================
+  <span class="t-key">Tenant Name       :</span> ai-research (ID: 2)
+  <span class="t-key">Status            :</span> <span class="t-ok">ACTIVE</span>
+  <span class="t-key">Capacity Usage    :</span> 107.37 TB / 500.00 TB (21.47%)
+  <span class="t-key">Inode Usage       :</span> 2,500,000 / 50,000,000 (5.00%)
+  <span class="t-key">Volumes           :</span> 2 / 5  |  Active Subvolumes: 6 (K8s CSI RWX + Manila)
+
+<span class="t-prompt">$ rstcli subvolume issue-ticket 4 --client-ip 198.51.100.50 --ttl 86400 --perm rw</span>
+  <span class="t-key">Subvolume ID      :</span> 4 (llama3-checkpoints)
+  <span class="t-key">Bound Client IP   :</span> 198.51.100.50 (IP-Anchored HMAC-SHA256)
+  <span class="t-key">Permission / TTL  :</span> READ_WRITE (rw) &middot; 86400s &middot; Epoch 142</pre>
+                </div>
+              </div>
+
+              <div role="tabpanel" aria-labelledby="tab-metrics" hidden="until-found">
+                <div class="tabpanel-inner">
+<pre><span class="t-prompt">$ curl -s http://203.0.113.11:9090/metrics | grep ruststor_tenant</span>
+ruststor_tenant_quota_bytes{tenant="ai-research",id="2"}       536870912000000
+ruststor_tenant_used_bytes{tenant="ai-research",id="2"}        107374182400000
+ruststor_tenant_used_inodes{tenant="ai-research",id="2"}       2500000
+ruststor_tenant_status{tenant="ai-research",id="2"}            1
+ruststor_tenant_volume_count{tenant="ai-research",id="2"}      2
+ruststor_volume_used_bytes{tenant="ai-research",vol_name="nvme-training"} 107374182400000</pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- KUBERNETES, OPENSTACK & AI ECOSYSTEM -->
+      <section id="ecosystem" class="section section-deferred">
+        <div class="container">
+          <div class="section-head">
+            <p class="section-kicker">AI, Kubernetes &amp; OpenStack Ecosystem</p>
+            <h2>First-class PyTorch, Kubernetes CSI &amp; OpenStack Manila integration.</h2>
+            <p>
+              Every cloud-integration boundary is open-sourced under <code>Apache-2.0</code> so platform teams can
+              audit drivers, Helm charts, and telemetry pipelines before deploying into production.
+            </p>
+          </div>
+
+          <div class="split-2">
+            <article class="card">
+              <span class="card-tag">Kubernetes CSI &amp; Express AI Lane</span>
+              <h3>Multi-Pod <code>RWX</code> &amp; GIL-Free PyTorch DataLoader</h3>
+              <ul class="check-list">
+                <li><span class="check-mark">&#10003;</span><span><strong>Kubernetes CSI v1.8+:</strong> Dynamic PVC provisioning, <code>ReadWriteMany (RWX)</code> shared mounts, online expansion, O(1) CoW snapshots, and production Helm Chart.</span></li>
+                <li><span class="check-mark">&#10003;</span><span><strong>Native Python <code>PyO3</code> Loader:</strong> Drops directly into <code>torch.utils.data.Dataset</code>, releasing the Python GIL for &gt;600k samples/s ImageNet ingestion.</span></li>
+                <li><span class="check-mark">&#10003;</span><span><strong>Unified S3 + POSIX Dual Protocol:</strong> Ingest training corpora via S3 (<code>boto3</code> / Spark) and mount immediately in GPU pods with zero copying.</span></li>
+                <li><span class="check-mark">&#10003;</span><span><strong>Micro-pNFS Gateway (RFC 8435):</strong> Zero-Data-Proxy NFSv4.2 control plane instructing Linux <code>nfs.ko</code> clients to stream directly to Storage Nodes.</span></li>
+              </ul>
+              <a class="card-link" href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/architecture/04-client-and-k8s-csi.md" target="_blank" rel="noopener noreferrer">
+                Read 04-client-and-k8s-csi.md &rarr;
+              </a>
+            </article>
+
+            <article class="card">
+              <span class="card-tag cyan">OpenStack Manila &amp; Private Cloud</span>
+              <h3>Zero-Trust Direct Connect (<code>RuststorFSDriver</code>)</h3>
+              <ul class="check-list">
+                <li><span class="check-mark">&#10003;</span><span><strong>Complete Manila Lifecycle:</strong> <code>create/delete/extend/shrink_share</code>, CoW snapshots, clone-from-snapshot, and automatic Keystone Project &rarr; Tenant &rarr; Volume mapping.</span></li>
+                <li><span class="check-mark">&#10003;</span><span><strong>Zero Hypervisor Tax:</strong> Bypasses <code>virtiofsd</code> and NFS-Ganesha proxies completely (0% compute host CPU overhead for guest I/O).</span></li>
+                <li><span class="check-mark">&#10003;</span><span><strong>Protocol-Level Isolation:</strong> Opaque HMAC-SHA256 tickets bound to Neutron VM IPs + Virtual Inode Jailing + <code>&lt;1 ms</code> epoch access revocation.</span></li>
+                <li><span class="check-mark">&#10003;</span><span><strong>Unified OpenStack Backbone:</strong> Shared high-throughput backend for Glance parallel VM boot, Nova live migration, and Cinder backup targets.</span></li>
+              </ul>
+              <a class="card-link" href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/architecture/09-openstack-manila-integration.md" target="_blank" rel="noopener noreferrer">
+                Read 09-openstack-manila-integration.md &rarr;
+              </a>
+            </article>
+          </div>
+
+          <div class="bench-links" aria-label="Open-source integration repositories">
+            <a class="doc-pill" href="https://github.com/ruststorfs/manila-driver" target="_blank" rel="noopener noreferrer">
+              Open-Source: ruststorfs/manila-driver (Apache-2.0) &rarr;
+            </a>
+            <a class="doc-pill" href="https://github.com/ruststorfs/deploy" target="_blank" rel="noopener noreferrer">
+              Open-Source: ruststorfs/deploy (Helm / K8s CSI / Grafana) &rarr;
+            </a>
+            <a class="doc-pill" href="https://github.com/ruststorfs/bench" target="_blank" rel="noopener noreferrer">
+              Open-Source: ruststorfs/bench (fio &amp; PyTorch Harness) &rarr;
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- GOVERNANCE & ROADMAP -->
+      <section id="governance" class="section section-deferred">
+        <div class="container">
+          <div class="section-head">
+            <p class="section-kicker">Enterprise Security &amp; Roadmap</p>
+            <h2>Ransomware-proof today. Hardware RDMA &amp; Metro Clusters ahead.</h2>
+          </div>
+
+          <div class="split-2">
+            <article class="card">
+              <span class="card-tag emerald">Delivered Enterprise Governance</span>
+              <h3>Multi-Tenancy, WORM Compliance &amp; Chaos Resilience</h3>
+              <ul class="check-list">
+                <li><span class="check-mark">&#10003;</span><span><strong>WORM Retention Lock &amp; Legal Hold:</strong> Indestructible subvolume snapshots (Compliance &amp; Governance modes) resistant even to compromised admin credentials.</span></li>
+                <li><span class="check-mark">&#10003;</span><span><strong>Advanced Soft + Hard Quotas:</strong> Subvolume, Path/Project, User, and Group capacity &amp; inode enforcement returning standard <code>EDQUOT</code>.</span></li>
+                <li><span class="check-mark">&#10003;</span><span><strong>Full POSIX Compliance:</strong> Extended attributes (<code>xattr</code>), distributed <code>fcntl</code>/<code>flock</code> locks, symlinks, hardlinks, and crash-consistent NVMe WAL replay.</span></li>
+                <li><span class="check-mark">&#10003;</span><span><strong>Multi-MDS HA &amp; Dynamic Rebalancing:</strong> 3-node Raft Quorum (<code>143&ndash;147 ms</code> failover) + background chunk rebalancing &amp; Web Management Dashboard.</span></li>
+              </ul>
+              <a class="card-link" href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/architecture/10-cli-and-observability-outputs.md" target="_blank" rel="noopener noreferrer">
+                Read 10-cli-and-observability-outputs.md &rarr;
+              </a>
+            </article>
+
+            <article id="roadmap" class="card">
+              <span class="card-tag">Strategic Roadmap</span>
+              <h3>From <code>v1.3.0</code> Foundation to <code>v2.2</code></h3>
+              <ul class="roadmap-list">
+                <li><span class="phase-badge done">v1.3.0</span><span><strong>Delivered</strong> &mdash; 12 Rust Crates, <code>io_uring SQPOLL</code>, ParallelRaft, Multi-MDS HA, PyTorch <code>PyO3</code>, K8s CSI <code>RWX</code>, OpenStack Manila, Unified S3, Inline LZ4/Zstd, WORM Lock &amp; Web UI.</span></li>
+                <li><span class="phase-badge">v1.4</span><span><strong>Hardware RDMA (<code>libibverbs</code>) &amp; GPUDirect Storage</strong>, Client Tier-0 NVMe Cache with Adaptive Prefetching &amp; AES-XTS-256 KMS Encryption.</span></li>
+                <li><span class="phase-badge">v2.1</span><span><strong>Automated ILM Media Tiering</strong>, Per-Tenant/Pod QoS Rate Limiting, O(1) SnapDiff Backup API &amp; SIEM Audit Trail.</span></li>
+                <li><span class="phase-badge">v2.2</span><span><strong>Native SMB 3.1.1 + AD/LDAP RichACLs</strong>, Global FastCDC Deduplication &amp; Zero-RPO Synchronous Metro Clusters.</span></li>
+              </ul>
+              <a class="card-link" href="https://github.com/ruststorfs/ruststorfs/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer">
+                Read full ROADMAP.md &rarr;
+              </a>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- TECHNICAL FAQ (modern-web-guidance: non-exclusive details accordion) -->
+      <section id="faq" class="section section-deferred" aria-labelledby="faq-heading">
+        <div class="container">
+          <div class="section-head">
+            <p class="section-kicker">Technical FAQ</p>
+            <h2 id="faq-heading">Straight answers to hard distributed file system questions.</h2>
+            <p>
+              Architecture trade-offs, why a true distributed file system beats object wrappers, licensing, and POC access.
+            </p>
+          </div>
+
+          <div class="faq-list">
+            <details class="faq-item">
+              <summary>Why is RustStorFS Open-Core (proprietary core engine with open-source integrations)?</summary>
+              <div class="faq-answer">
+                <p class="faq-lead">
+                  Every integration layer touching your Kubernetes cluster, OpenStack cloud, and monitoring stack is open-source under <code>Apache-2.0</code>, while the core file system remains commercially licensed.
+                </p>
+                <ul class="faq-bullets">
+                  <li><strong>Open-Source Integrations:</strong> <a href="https://github.com/ruststorfs/manila-driver" target="_blank" rel="noopener noreferrer"><code>manila-driver</code></a>, <a href="https://github.com/ruststorfs/deploy" target="_blank" rel="noopener noreferrer"><code>deploy</code></a> (Helm Chart, K8s CSI manifests, Prometheus &amp; Grafana), and <a href="https://github.com/ruststorfs/bench" target="_blank" rel="noopener noreferrer"><code>bench</code></a> are fully auditable on GitHub.</li>
+                  <li><strong>Proprietary Core Engine:</strong> Commercial licensing funds dedicated Rust storage engineering, RDMA/GDS acceleration, and enterprise SLA support.</li>
+                </ul>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>Why does RustStorFS eliminate Placement Groups (PGs) unlike CephFS or Vitastor?</summary>
+              <div class="faq-answer">
+                <p class="faq-lead">
+                  Placement Groups exist because flat block stores lack a Metadata Server&mdash;in a distributed file system with 64 MiB chunks, PGs create unnecessary indirection and rebalance storms.
+                </p>
+                <ul class="faq-bullets">
+                  <li><strong>Tiny MDS Footprint:</strong> Hundreds of terabytes of 64 MiB chunks equal ~1.5M chunk records (~100 MB in lock-free MDS RAM), enabling direct per-chunk placement.</li>
+                  <li><strong>Zero Rebalance Storm:</strong> Adding NVMe drives or Storage Nodes triggers zero CRUSH rehashing storms; new writes naturally flow to newly added capacity.</li>
+                  <li><strong>Full Analysis:</strong> <a href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/architecture/06-architecture-comparison-matrix.md" target="_blank" rel="noopener noreferrer"><code>06-architecture-comparison-matrix.md</code> &rarr;</a></li>
+                </ul>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>How does Unified S3 + POSIX Dual-Protocol work without duplicating data?</summary>
+              <div class="faq-answer">
+                <p class="faq-lead">
+                  <strong>Single Source of Truth:</strong> 1 Namespace, 1 Inode Table, and 1 Chunk Pool shared across all frontends.
+                </p>
+                <ul class="faq-bullets">
+                  <li><strong>Zero ETL Copying:</strong> Objects uploaded over S3 (<code>boto3</code>, <code>aws-cli</code>, Spark) create standard Inodes and 64 MiB chunks directly in the MDS and DataNodes.</li>
+                  <li><strong>Immediate GPU Access:</strong> PyTorch pods reading via POSIX FUSE, K8s CSI <code>RWX</code>, or native <code>PyO3</code> see new S3 data instantly at NVMe latency&mdash;eliminating <code>10&ndash;50 ms</code> object-store FUSE wrapper bottlenecks.</li>
+                </ul>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>How does Small-File Inlining prevent GPU starvation on datasets like ImageNet?</summary>
+              <div class="faq-answer">
+                <p class="faq-lead">
+                  Tiny files (labels, annotations, JSON metadata, small samples) never touch Storage Node NVMe drives.
+                </p>
+                <ul class="faq-bullets">
+                  <li><strong>Single Network RTT:</strong> Payloads within the inline threshold live inside the 256B Inode in sharded MDS RAM, returning in <code>&lt;500 ns</code> (<strong>5.30M reads/s</strong> on 1M files).</li>
+                  <li><strong>Zero GPU Starvation:</strong> Combined with the GIL-free <code>PyO3</code> DataLoader, ImageNet ingestion exceeds <strong>600,000 samples/s</strong> with <strong>99.56% Accelerator Utilization</strong>.</li>
+                </ul>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>How does Zero-Trust Direct Connect protect OpenStack Manila tenants without <code>virtiofs</code>?</summary>
+              <div class="faq-answer">
+                <p class="faq-lead">
+                  Guest VMs connect directly to the storage fabric at line rate (0% compute host CPU tax) while staying cryptographically jailed.
+                </p>
+                <ul class="faq-bullets">
+                  <li><strong>Zero Mount Paths:</strong> Manila issues an IP-anchored HMAC-SHA256 Opaque Ticket bound to the Neutron-enforced VM IP; MDS locks the session to the subvolume root inode so <code>..</code> traversal never escapes.</li>
+                  <li><strong>Instant Revocation:</strong> Calling <code>deny_access</code> increments the subvolume epoch on MDS, invalidating revoked tickets cluster-wide in <code>&lt;1 ms</code>.</li>
+                </ul>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>How can our team evaluate RustStorFS in a Proof-of-Concept (POC)?</summary>
+              <div class="faq-answer">
+                <p class="faq-lead">
+                  Email <a href="mailto:contact@ruststorfs.com?subject=RustStorFS%20Enterprise%20POC%20Evaluation"><code>contact@ruststorfs.com</code></a> with your Linux distro (Kernel 6.1+ recommended), NVMe hardware, and target workload (PyTorch AI, Kubernetes CSI <code>RWX</code>, or OpenStack Manila).
+                </p>
+                <ul class="faq-bullets">
+                  <li><strong>Included in POC:</strong> Scoped evaluation binaries, Kubernetes Helm Chart / OpenStack Manila setup kit, Prometheus/Grafana dashboards, and a direct architecture briefing.</li>
+                </ul>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- ENTERPRISE CTA -->
+      <section class="section section-deferred">
+        <div class="container">
+          <div class="cta-box">
+            <div class="cta-copy">
+              <h2>Evaluate RustStorFS on your AI &amp; NVMe infrastructure.</h2>
+              <p>
+                Architecture specifications, 4-tier benchmark reports, and open-source cloud integrations are publicly
+                available on GitHub. RustStorFS core source code is proprietary (All Rights Reserved). Reach out for
+                enterprise POC access, architecture briefings, or commercial licensing.
+              </p>
+            </div>
+            <div class="hero-actions" style="margin: 0">
+              <a class="btn btn-primary" href="mailto:contact@ruststorfs.com?subject=RustStorFS%20Commercial%20Licensing%20%26%20POC">
+                Contact: contact@ruststorfs.com
+              </a>
+              <a class="btn btn-secondary" href="https://github.com/ruststorfs/ruststorfs" target="_blank" rel="noopener noreferrer">
+                View GitHub Repository
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-inner">
+          <div>
+            <strong style="color: var(--text-primary)">RustStorFS</strong> &mdash; The File System That Never Rusts.<br />
+            Copyright &copy; 2026 HoanNV (RustStorFS). All Rights Reserved.
+          </div>
+          <div class="footer-links">
+            <a href="blog/">Blog</a>
+            <a href="https://github.com/ruststorfs" target="_blank" rel="noopener noreferrer">GitHub Org</a>
+            <a href="https://github.com/ruststorfs/manila-driver" target="_blank" rel="noopener noreferrer">Manila Driver</a>
+            <a href="https://github.com/ruststorfs/deploy" target="_blank" rel="noopener noreferrer">K8s &amp; Observability</a>
+            <a href="https://github.com/ruststorfs/bench" target="_blank" rel="noopener noreferrer">Benchmarks</a>
+            <a href="https://github.com/ruststorfs/ruststorfs/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer">Roadmap</a>
+            <a href="https://github.com/ruststorfs/ruststorfs/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
+            <a href="mailto:contact@ruststorfs.com">Contact</a>
+          </div>
+        </div>
+        <p class="trademark-note">
+          RustStorFS is an independent software project and is not affiliated with or endorsed by the Rust Foundation.
+          All benchmark figures reflect documented verification runs published in the official repository.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

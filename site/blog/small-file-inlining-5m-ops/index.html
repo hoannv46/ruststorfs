@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>How 64-Shard In-Memory Metadata &amp; Small-File Inlining Hit 5.30M Reads/s — RustStorFS Engineering</title>
+    <meta
+      name="description"
+      content="Inside RustStorFS MDS: 64-shard lock-free in-memory Inode/Dentry tables, Small-File Inlining in 256-byte Inodes, and how GIL-free PyO3 PyTorch DataLoaders reach 99.56% Accelerator Utilization."
+    />
+    <link rel="canonical" href="https://ruststorfs.com/blog/small-file-inlining-5m-ops/" />
+    <meta property="og:site_name" content="RustStorFS" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://ruststorfs.com/blog/small-file-inlining-5m-ops/" />
+    <meta property="og:title" content="How 64-Shard In-Memory Metadata &amp; Small-File Inlining Hit 5.30M Reads/s" />
+    <meta property="og:description" content="Eliminating small-file metadata bottlenecks for AI/ML clusters with 64-shard In-Memory MDS, Small-File Inlining, and GIL-free PyO3." />
+    <meta property="og:image" content="https://ruststorfs.com/blog/small-file-inlining-5m-ops/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://ruststorfs.com/blog/small-file-inlining-5m-ops/og-image.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        "headline": "How 64-Shard In-Memory Metadata & Small-File Inlining Hit 5.30M Reads/s for AI Workloads",
+        "datePublished": "2026-12-01",
+        "dateModified": "2026-12-01",
+        "author": { "@type": "Person", "name": "HoanNV" },
+        "publisher": { "@type": "Organization", "name": "RustStorFS", "url": "https://ruststorfs.com/" },
+        "mainEntityOfPage": "https://ruststorfs.com/blog/small-file-inlining-5m-ops/",
+        "image": "https://ruststorfs.com/blog/small-file-inlining-5m-ops/og-image.png"
+      }
+    </script>
+    <link rel="icon" type="image/png" sizes="64x64" href="../../favicon-64.png?v=1" />
+    <link rel="apple-touch-icon" sizes="180x180" href="../../apple-touch-icon.png?v=1" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../../styles.css" />
+    <link rel="stylesheet" href="../blog.css" />
+    <script type="module" src="../../app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="site-logo" href="../../" aria-label="RustStorFS home">
+          <img class="logo-mark" src="../../favicon-64.png?v=1" alt="" width="32" height="32" />
+          <span>ruststorfs</span>
+          <span class="version-pill">v1.3.0</span>
+        </a>
+        <nav class="site-nav" aria-label="Primary">
+          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" /></svg>
+            <span>Menu</span>
+          </button>
+          <ul id="site-menu" class="site-menu" popover="auto">
+            <li><a href="../../#architecture">Architecture</a></li>
+            <li><a href="../../#benchmarks">Benchmarks</a></li>
+            <li><a href="../../#cli">CLI</a></li>
+            <li><a href="../../#ecosystem">K8s &amp; OpenStack</a></li>
+            <li><a href="../../#faq">FAQ</a></li>
+            <li><a href="../" aria-current="page">Blog</a></li>
+            <li><a class="nav-cta" href="https://github.com/ruststorfs/ruststorfs" target="_blank" rel="noopener noreferrer">GitHub Docs &rarr;</a></li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <article>
+        <header class="blog-hero">
+          <div class="container">
+            <div class="article-shell">
+              <nav class="breadcrumb" aria-label="Breadcrumb">
+                <a href="../../">RustStorFS</a><span aria-hidden="true">/</span>
+                <a href="../">Engineering Blog</a><span aria-hidden="true">/</span>
+                <span>Small-File Inlining</span>
+              </nav>
+              <h1 class="article-title">How 64-Shard In-Memory Metadata &amp; Small-File Inlining Hit 5.30M Reads/s for AI Workloads</h1>
+              <p class="article-subtitle">
+                AI datasets are hostile to traditional POSIX file systems: millions of tiny files, concurrent
+                <code>stat()</code> crawls across dozens of DDP workers, and zero tolerance for GPU starvation. Here is
+                how RustStorFS solves small-file I/O in 100% Safe Rust.
+              </p>
+              <div class="article-meta">
+                <span>By <strong>HoanNV</strong> (RustStorFS)</span><span>&middot;</span>
+                <time datetime="2026-12-01">December 1, 2026</time><span>&middot;</span>
+                <span>7 min read</span><span>&middot;</span>
+                <a href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/architecture/03-metadata-service.md" target="_blank" rel="noopener noreferrer">MDS Spec &rarr;</a>
+              </div>
+              <div class="article-stat-strip">
+                <div class="stat-pill"><div class="val cyan">5.30M/s</div><div class="lbl">Inlined Small-File Reads (1M)</div></div>
+                <div class="stat-pill"><div class="val accent">5.04M/s</div><div class="lbl">Metadata Stat / Lookup (1M)</div></div>
+                <div class="stat-pill"><div class="val cyan">&lt; 500 ns</div><div class="lbl">Inlined RAM Payload Read</div></div>
+                <div class="stat-pill"><div class="val emerald">99.56%</div><div class="lbl">PyTorch Accelerator Util</div></div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <section class="article-body">
+          <div class="container">
+            <div class="prose">
+              <h2>1. Why Legacy File Systems Collapse on AI Datasets</h2>
+              <p>
+                A single computer-vision or multimodal training job routinely opens millions of 2 KiB&ndash;100 KiB files
+                across hundreds of worker threads. In traditional distributed file systems (NFSv3/v4, CephFS, Lustre),
+                every single tiny file pays a heavy multi-hop tax:
+              </p>
+              <ul>
+                <li><strong>Round-Trip #1:</strong> Path traversal and <code>LOOKUP</code> / <code>GETATTR</code> against a lock-contended Metadata Server.</li>
+                <li><strong>Round-Trip #2:</strong> Layout negotiation and capability fetch.</li>
+                <li><strong>Round-Trip #3:</strong> Separate network RPC + 4 KiB disk I/O against a Data Node for just a few hundred bytes of JSON labels or bounding boxes.</li>
+              </ul>
+
+              <div class="callout cyan">
+                <p class="callout-title">Design Principle</p>
+                <p>
+                  Never spend a Storage Node network hop or an NVMe disk seek to read a file smaller than the metadata
+                  header describing it.
+                </p>
+              </div>
+
+              <h2>2. 64-Shard Lock-Free In-Memory MDS + NVMe Raft WAL</h2>
+              <p>
+                RustStorFS keeps the entire active <code>InodeTable</code> and <code>DentryTree</code> resident in DRAM,
+                partitioned across <strong>64 independent lock-free shards</strong> backed by <code>mimalloc</code>.
+                Read operations (<code>lookup</code>, <code>getattr</code>, <code>readdir</code>, and
+                <code>BatchGetAttr</code> up to 1,024 inodes per RPC) complete entirely in RAM in
+                <strong>under 3.2 &micro;s</strong> (micro-benchmarked at ~168&ndash;221 ns in-process).
+              </p>
+              <p>
+                Durability is guaranteed without stalling reads: mutating operations append to a CRC32C-framed NVMe
+                Write-Ahead Log (<code>WalEngine</code>) synchronized across a 3-node Raft Quorum (measured leader
+                failover: <strong>143&ndash;147 ms</strong>, zero data loss).
+              </p>
+
+              <h2>3. Small-File Inlining: Collapsing 3 Hops into 1 RTT</h2>
+              <p>
+                Each Inode record in RustStorFS is a compact 256-byte structure. When a file fits within the inline
+                threshold, its raw bytes are stored directly inside the Inode payload rather than allocating a 64 MiB
+                DataNode chunk:
+              </p>
+              <div class="tier-stack">
+                <div class="tier-box highlight">
+                  <div class="tier-head"><span class="tier-label">Fast Path: Inlined Small File</span><span class="tier-window">1 Network RTT &middot; &lt; 500 ns RAM Read</span></div>
+                  <p>Client calls <code>LOOKUP / GETATTR</code> &rarr; MDS returns Inode + raw file bytes directly from RAM. Zero DataNode RPCs, zero NVMe fragmentation.</p>
+                </div>
+                <div class="tier-box">
+                  <div class="tier-head"><span class="tier-label">Bulk Path: Large File (&gt; Inline Threshold)</span><span class="tier-window">Direct Parallel Chunk Streaming</span></div>
+                  <p>MDS returns 64 MiB chunk layout + signed capability token &rarr; Client streams directly from Storage Nodes via <code>io_uring SQPOLL</code> / RDMA.</p>
+                </div>
+              </div>
+
+              <h2>4. Verified 1-Million-File `mdtest` &amp; PyTorch Results</h2>
+              <div tabindex="0" role="region" aria-label="1M file mdtest results" class="table-wrapper">
+                <table class="data-table">
+                  <thead>
+                    <tr><th scope="col">Benchmark Operation</th><th scope="col">Scale</th><th scope="col">Measured Result</th><th scope="col">Target KPI</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><th scope="row">mdtest File Stat / Lookup</th><td>1,000,000 files</td><td><strong>5,040,694 ops/s</strong></td><td>&ge; 500,000 ops/s</td></tr>
+                    <tr><th scope="row">mdtest Inlined Small-File Read</th><td>1,000,000 files</td><td><strong>5,301,477 ops/s</strong></td><td>&ge; 300,000 ops/s</td></tr>
+                    <tr><th scope="row">mdtest File Creation (WAL)</th><td>1,000,000 files</td><td><strong>541,306 ops/s</strong></td><td>&ge; 100,000 ops/s</td></tr>
+                    <tr><th scope="row">mdtest File Unlink</th><td>1,000,000 files</td><td><strong>5,928,387 ops/s</strong></td><td>&ge; 150,000 ops/s</td></tr>
+                    <tr><th scope="row">PyTorch ImageNet DataLoader</th><td>Multi-worker PyO3</td><td><strong>&gt; 600,000 spl/s</strong></td><td>99.56% AU (0.44% wait)</td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="cta-box article-cta">
+                <div class="cta-copy">
+                  <h2>Benchmark RustStorFS on your AI dataset.</h2>
+                  <p>Inspect the full 4-tier benchmark methodology or request a scoped POC build for your GPU cluster.</p>
+                </div>
+                <div class="hero-actions" style="margin: 0">
+                  <a class="btn btn-primary" href="mailto:contact@ruststorfs.com?subject=RustStorFS%20AI%20POC">Contact: contact@ruststorfs.com</a>
+                  <a class="btn btn-secondary" href="../">All Blog Posts</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </article>
+    </main>
+
+    <footer class="site-footer"><div class="container"><div class="footer-inner"><div><strong style="color: var(--text-primary)">RustStorFS</strong> &mdash; The File System That Never Rusts.<br />Copyright &copy; 2026 HoanNV (RustStorFS). All Rights Reserved.</div><div class="footer-links"><a href="../../">Home</a><a href="../">Blog</a><a href="https://github.com/ruststorfs/ruststorfs" target="_blank" rel="noopener noreferrer">GitHub</a></div></div></div></footer>
+  </body>
+</html>

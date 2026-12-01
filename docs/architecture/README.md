@@ -1,6 +1,6 @@
 # `ruststorfs` Architecture Documentation
 
-Welcome to the official public architecture documentation for **`ruststorfs`** — a high-performance distributed file system written in 100% Rust, purpose-built for AI/ML training clusters, Kubernetes (`RWX`), and enterprise private clouds.
+Welcome to the official public architecture documentation for **`ruststorfs`** (`v1.3.0`) — a high-performance distributed file system written in 100% Safe Rust, purpose-built for AI/ML training clusters, Kubernetes (`RWX`), and OpenStack private clouds.
 
 ---
 
@@ -45,13 +45,17 @@ Welcome to the official public architecture documentation for **`ruststorfs`** �
    * Native `RuststorFSDriver` for OpenStack Manila, automatic Keystone multi-tenancy (`Tenant` $\to$ `Volume` $\to$ `Subvolume`), and Zero-Trust Direct Connect (Opaque Tickets, Virtual Inode Jailing, RDMA PD/`rkey`, IP-anchored HMAC).
    * Performance and security comparison vs. `virtiofs`, NFS-Ganesha, and CephFS Native.
 
+10. **[10. CLI & Real-Time Observability Outputs (`rstcli`)](./10-cli-and-observability-outputs.md)**
+    * Authentic terminal outputs (`cluster status`, `cluster tree`, `pool list`, `node list`, `tenant show`, `subvolume issue-ticket`) and OpenMetrics `/metrics` telemetry.
+
 ---
 
-## 📊 Performance Benchmarks
+## 📊 Performance Benchmarks & Roadmap
 
 * **[01. Industry-Standard Benchmark Acceptance Report](../benchmarks/01-benchmark-report.md)**
 * **[02. 4-Tier Benchmark Methodology & Tuning Guide](../benchmarks/02-benchmark-methodology.md)**
+* **[Strategic Roadmap (`ROADMAP.md`)](../../ROADMAP.md)**
 
 ---
 
-> **Copyright:** © 2026 HoanNV (RustStorFS) — **All Rights Reserved**. See [LICENSE](../LICENSE) for details. Commercial & POC inquiries: **hoannv46@gmail.com**.
+> **Copyright:** © 2026 HoanNV (RustStorFS) — **All Rights Reserved**. See [LICENSE](../../LICENSE) for details. Commercial & POC inquiries: **contact@ruststorfs.com**.

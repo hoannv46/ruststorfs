@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Engineering Blog — RustStorFS</title>
+    <meta
+      name="description"
+      content="Systems engineering deep dives from the RustStorFS team: 64-shard in-memory metadata, Small-File Inlining, ParallelRaft consensus, Unified S3 + POSIX, and Zero-Trust OpenStack Manila."
+    />
+    <link rel="canonical" href="https://ruststorfs.com/blog/" />
+    <meta property="og:site_name" content="RustStorFS" />
+    <meta property="og:url" content="https://ruststorfs.com/blog/" />
+    <meta property="og:title" content="Engineering Blog — RustStorFS" />
+    <meta
+      property="og:description"
+      content="Systems engineering deep dives on ParallelRaft, io_uring SQPOLL, 5.30M/s Small-File Inlining, Unified S3 + POSIX, and Zero-Trust Manila in 100% Safe Rust."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://ruststorfs.com/og-image.png?v=1" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://ruststorfs.com/og-image.png?v=1" />
+    <link rel="icon" type="image/png" sizes="64x64" href="../favicon-64.png?v=1" />
+    <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png?v=1" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../styles.css" />
+    <link rel="stylesheet" href="blog.css" />
+    <script type="module" src="../app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="site-logo" href="../" aria-label="RustStorFS home">
+          <img class="logo-mark" src="../favicon-64.png?v=1" alt="" width="32" height="32" />
+          <span>ruststorfs</span>
+          <span class="version-pill">v1.3.0</span>
+        </a>
+
+        <nav class="site-nav" aria-label="Primary">
+          <button
+            class="menu-button"
+            type="button"
+            popovertarget="site-menu"
+            popovertargetaction="toggle"
+            aria-controls="site-menu"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" />
+            </svg>
+            <span>Menu</span>
+          </button>
+
+          <ul id="site-menu" class="site-menu" popover="auto">
+            <li><a href="../#architecture">Architecture</a></li>
+            <li><a href="../#benchmarks">Benchmarks</a></li>
+            <li><a href="../#cli">CLI</a></li>
+            <li><a href="../#ecosystem">K8s &amp; OpenStack</a></li>
+            <li><a href="../#faq">FAQ</a></li>
+            <li><a href="./" aria-current="page">Blog</a></li>
+            <li>
+              <a class="nav-cta" href="https://github.com/ruststorfs/ruststorfs" target="_blank" rel="noopener noreferrer">
+                GitHub Docs &rarr;
+              </a>
+            </li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <section class="blog-hero">
+        <div class="container">
+          <div class="article-shell">
+            <p class="section-kicker">RustStorFS Engineering Blog</p>
+            <h1 class="article-title">Systems Notes from the Distributed File System Hot Path.</h1>
+            <p class="article-subtitle">
+              Architecture trade-offs, metadata scalability, ParallelRaft consensus, and zero-copy AI storage
+              engineering in 100% Safe Rust.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="article-body">
+        <div class="container">
+          <div class="post-grid">
+            <article class="post-card">
+              <div class="article-meta">
+                <span class="card-tag cyan">MDS Internals &middot; AI Storage</span>
+                <span>Published Dec 1, 2026</span>
+                <span>&middot; 7 min read</span>
+              </div>
+              <h2>
+                <a href="small-file-inlining-5m-ops/">
+                  How 64-Shard In-Memory Metadata &amp; Small-File Inlining Hit 5.30M Reads/s for AI Workloads
+                </a>
+              </h2>
+              <p>
+                Millions of tiny labels, bounding boxes, and image samples crush traditional distributed file systems
+                through lock contention and per-file I/O round-trips. Here is how RustStorFS keeps the namespace in
+                lock-free sharded RAM, embeds tiny payloads directly inside 256-byte Inodes, and feeds PyTorch at
+                99.56% Accelerator Utilization.
+              </p>
+              <a class="card-link" href="small-file-inlining-5m-ops/">
+                Read the full technical deep dive &rarr;
+              </a>
+            </article>
+
+            <article class="post-card">
+              <div class="article-meta">
+                <span class="card-tag">Consensus &middot; ParallelRaft</span>
+                <span>Published Dec 1, 2026</span>
+                <span>&middot; 8 min read</span>
+              </div>
+              <h2>
+                <a href="parallel-raft-zero-hol-blocking/">
+                  Eliminating Head-of-Line Blocking with ParallelRaft: Holding P99 Write Latency Under 500 &micro;s
+                </a>
+              </h2>
+              <p>
+                Classic Raft forces strictly sequential log application even when concurrent writes target completely
+                independent disk blocks. We break down RustStorFS&rsquo;s 1,024-entry LBA look-ahead conflict window,
+                out-of-order commit pipeline, and why eliminating Placement Groups stops Ceph-style rebalance storms.
+              </p>
+              <a class="card-link" href="parallel-raft-zero-hol-blocking/">
+                Read the full technical deep dive &rarr;
+              </a>
+            </article>
+
+            <article class="post-card">
+              <div class="article-meta">
+                <span class="card-tag emerald">Dual Protocol &middot; S3 + POSIX</span>
+                <span>Published Dec 1, 2026</span>
+                <span>&middot; 6 min read</span>
+              </div>
+              <h2>
+                <a href="unified-s3-posix-single-namespace/">
+                  One Namespace, Zero Copies: Designing a Unified S3 + POSIX/pNFS File System in 100% Rust
+                </a>
+              </h2>
+              <p>
+                Data engineers ingest over S3; GPU clusters train over POSIX. Why Ceph RGW+CephFS forces double
+                storage, why S3-backed FUSE wrappers stall on 10&ndash;50 ms latency, and how RustStorFS unifies S3,
+                FUSE, pNFS, and native PyO3 over 1 Namespace, 1 Inode Table, and 1 Chunk Pool.
+              </p>
+              <a class="card-link" href="unified-s3-posix-single-namespace/">
+                Read the full technical deep dive &rarr;
+              </a>
+            </article>
+
+            <article class="post-card">
+              <div class="article-meta">
+                <span class="card-tag cyan">OpenStack Manila &middot; Zero-Trust</span>
+                <span>Published Dec 1, 2026</span>
+                <span>&middot; 7 min read</span>
+              </div>
+              <h2>
+                <a href="zero-trust-direct-connect-manila/">
+                  Zero-Trust Direct Connect for OpenStack Manila: Opaque HMAC Tickets, Virtual Inode Jailing &amp; Bypassing virtiofs
+                </a>
+              </h2>
+              <p>
+                Why hypervisor-mediated proxies like <code>virtiofsd</code> burn compute host CPUs and break GPUDirect
+                Storage&mdash;and how RustStorFS replaces plaintext mount paths with IP-anchored HMAC-SHA256 tickets,
+                protocol-level Inode Jailing, and sub-millisecond epoch revocation.
+              </p>
+              <a class="card-link" href="zero-trust-direct-connect-manila/">
+                Read the full technical deep dive &rarr;
+              </a>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-inner">
+          <div>
+            <strong style="color: var(--text-primary)">RustStorFS</strong> &mdash; The File System That Never Rusts.<br />
+            Copyright &copy; 2026 HoanNV (RustStorFS). All Rights Reserved.
+          </div>
+          <div class="footer-links">
+            <a href="../">Home</a>
+            <a href="https://github.com/ruststorfs" target="_blank" rel="noopener noreferrer">GitHub Org</a>
+            <a href="https://github.com/ruststorfs/ruststorfs" target="_blank" rel="noopener noreferrer">Docs</a>
+            <a href="mailto:contact@ruststorfs.com">Contact</a>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Zero-Trust Direct Connect for OpenStack Manila — RustStorFS Engineering</title>
+    <meta
+      name="description"
+      content="Bypassing virtiofs host CPU bottlenecks in multi-tenant OpenStack private clouds with Opaque HMAC-SHA256 Tickets, Virtual Inode Jailing, and sub-millisecond epoch revocation."
+    />
+    <link rel="canonical" href="https://ruststorfs.com/blog/zero-trust-direct-connect-manila/" />
+    <meta property="og:site_name" content="RustStorFS" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://ruststorfs.com/blog/zero-trust-direct-connect-manila/" />
+    <meta property="og:title" content="Zero-Trust Direct Connect for OpenStack Manila: Bypassing virtiofs Safely" />
+    <meta property="og:description" content="0% compute host CPU overhead with Opaque HMAC-SHA256 Tickets, protocol-level Virtual Inode Jailing, Neutron IP binding, and <1ms revocation." />
+    <meta property="og:image" content="https://ruststorfs.com/blog/zero-trust-direct-connect-manila/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://ruststorfs.com/blog/zero-trust-direct-connect-manila/og-image.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        "headline": "Zero-Trust Direct Connect for OpenStack Manila: Opaque HMAC Tickets, Virtual Inode Jailing & Bypassing virtiofs",
+        "datePublished": "2026-12-01",
+        "dateModified": "2026-12-01",
+        "author": { "@type": "Person", "name": "HoanNV" },
+        "publisher": { "@type": "Organization", "name": "RustStorFS", "url": "https://ruststorfs.com/" },
+        "mainEntityOfPage": "https://ruststorfs.com/blog/zero-trust-direct-connect-manila/",
+        "image": "https://ruststorfs.com/blog/zero-trust-direct-connect-manila/og-image.png"
+      }
+    </script>
+    <link rel="icon" type="image/png" sizes="64x64" href="../../favicon-64.png?v=1" />
+    <link rel="apple-touch-icon" sizes="180x180" href="../../apple-touch-icon.png?v=1" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../../styles.css" />
+    <link rel="stylesheet" href="../blog.css" />
+    <script type="module" src="../../app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="site-logo" href="../../" aria-label="RustStorFS home">
+          <img class="logo-mark" src="../../favicon-64.png?v=1" alt="" width="32" height="32" />
+          <span>ruststorfs</span>
+          <span class="version-pill">v1.3.0</span>
+        </a>
+        <nav class="site-nav" aria-label="Primary">
+          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" /></svg>
+            <span>Menu</span>
+          </button>
+          <ul id="site-menu" class="site-menu" popover="auto">
+            <li><a href="../../#architecture">Architecture</a></li>
+            <li><a href="../../#benchmarks">Benchmarks</a></li>
+            <li><a href="../../#cli">CLI</a></li>
+            <li><a href="../../#ecosystem">K8s &amp; OpenStack</a></li>
+            <li><a href="../../#faq">FAQ</a></li>
+            <li><a href="../" aria-current="page">Blog</a></li>
+            <li><a class="nav-cta" href="https://github.com/ruststorfs/ruststorfs" target="_blank" rel="noopener noreferrer">GitHub Docs &rarr;</a></li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <article>
+        <header class="blog-hero">
+          <div class="container">
+            <div class="article-shell">
+              <nav class="breadcrumb" aria-label="Breadcrumb">
+                <a href="../../">RustStorFS</a><span aria-hidden="true">/</span>
+                <a href="../">Engineering Blog</a><span aria-hidden="true">/</span>
+                <span>OpenStack Manila Zero-Trust</span>
+              </nav>
+              <h1 class="article-title">Zero-Trust Direct Connect for OpenStack Manila: Opaque HMAC Tickets, Virtual Inode Jailing &amp; Bypassing virtiofs</h1>
+              <p class="article-subtitle">
+                How to give untrusted multi-tenant GPU VMs direct line-rate access to distributed NVMe storage—with
+                0% compute-host CPU overhead and cryptographic tenant isolation stronger than host chroot.
+              </p>
+              <div class="article-meta">
+                <span>By <strong>HoanNV</strong> (RustStorFS)</span><span>&middot;</span>
+                <time datetime="2026-12-01">December 1, 2026</time><span>&middot;</span>
+                <span>7 min read</span><span>&middot;</span>
+                <a href="https://github.com/ruststorfs/manila-driver" target="_blank" rel="noopener noreferrer">Open-Source Manila Driver &rarr;</a>
+              </div>
+              <div class="article-stat-strip">
+                <div class="stat-pill"><div class="val emerald">0% Host CPU</div><div class="lbl">Full Hypervisor Bypass</div></div>
+                <div class="stat-pill"><div class="val cyan">Zero Paths</div><div class="lbl">Opaque Signed Tickets</div></div>
+                <div class="stat-pill"><div class="val accent">&lt; 1 ms</div><div class="lbl">Epoch Access Revocation</div></div>
+                <div class="stat-pill"><div class="val cyan">Apache-2.0</div><div class="lbl">Auditable Manila Driver</div></div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <section class="article-body">
+          <div class="container">
+            <div class="prose">
+              <h2>1. Why `virtiofs` &amp; NFS-Ganesha Break Down on GPU Private Clouds</h2>
+              <p>
+                OpenStack operators building multi-tenant AI clouds face a painful dilemma: routing shared file systems
+                through <code>virtiofsd</code> burns 1&ndash;2 physical CPU cores per VM share on the compute host and
+                destroys direct SR-IOV RDMA / GPUDirect Storage paths, while traditional NFS-Ganesha gateways funnel
+                all tenant bandwidth through a single proxy bottleneck.
+              </p>
+
+              <h2>2. Three Protocol-Level Pillars of Zero-Trust Direct Connect</h2>
+              <div class="tier-stack">
+                <div class="tier-box highlight">
+                  <div class="tier-head"><span class="tier-label">Pillar 1: Opaque Share Ticket &amp; Virtual Inode Jailing</span><span class="tier-window">Stops Path Probing &amp; Traversal</span></div>
+                  <p>Guest VMs never receive plaintext export paths like <code>/shares/tenant-a/share-1</code>. Manila injects a signed Opaque Ticket; MDS jails the session to the subvolume&rsquo;s <code>root_inode_id</code> so no RPC accepts leading <code>/</code> and <code>..</code> never escapes root.</p>
+                </div>
+                <div class="tier-box">
+                  <div class="tier-head"><span class="tier-label">Pillar 2: Scoped Data-Plane Authorization &amp; RDMA PD/rkey</span><span class="tier-window">Stops Chunk Snooping</span></div>
+                  <p>Every <code>LAYOUTGET</code> returns short-lived, epoch-bound chunk access descriptors validated locally by Storage Nodes (and hardware RDMA Protection Domains on RoCEv2 NICs).</p>
+                </div>
+                <div class="tier-box highlight">
+                  <div class="tier-head"><span class="tier-label">Pillar 3: IP-Anchored HMAC-SHA256 + Neutron Anti-Spoofing</span><span class="tier-window">Stops Token Theft &amp; IP Spoofing</span></div>
+                  <p>Tickets are signed over the Neutron-enforced VM IP and verified in constant time against the verified transport peer IP—making stolen tickets useless from any other VM. Calling <code>deny_access</code> bumps the subvolume epoch, revoking access cluster-wide in <code>&lt; 1 ms</code>.</p>
+                </div>
+              </div>
+
+              <h2>3. Open-Source `RuststorFSDriver` (`Apache-2.0`)</h2>
+              <p>
+                Our OpenStack Manila Share Driver is published open-source at
+                <a href="https://github.com/ruststorfs/manila-driver" target="_blank" rel="noopener noreferrer"><code>github.com/ruststorfs/manila-driver</code></a>,
+                implementing full share lifecycle management (<code>create</code>, <code>delete</code>, <code>extend</code>,
+                <code>shrink</code>, instant CoW snapshots &amp; clones, <code>allow/deny/update_access</code>, and
+                automatic Keystone Project &rarr; Tenant &rarr; Volume provisioning).
+              </p>
+
+              <div class="cta-box article-cta">
+                <div class="cta-copy">
+                  <h2>Inspect the OpenStack Manila Driver &amp; Architecture Spec.</h2>
+                  <p>Audit the Apache-2.0 Python driver and standalone test suite on GitHub.</p>
+                </div>
+                <div class="hero-actions" style="margin: 0">
+                  <a class="btn btn-primary" href="https://github.com/ruststorfs/manila-driver" target="_blank" rel="noopener noreferrer">View ruststorfs/manila-driver</a>
+                  <a class="btn btn-secondary" href="../">All Blog Posts</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </article>
+    </main>
+
+    <footer class="site-footer"><div class="container"><div class="footer-inner"><div><strong style="color: var(--text-primary)">RustStorFS</strong> &mdash; The File System That Never Rusts.<br />Copyright &copy; 2026 HoanNV (RustStorFS). All Rights Reserved.</div><div class="footer-links"><a href="../../">Home</a><a href="../">Blog</a><a href="https://github.com/ruststorfs/ruststorfs" target="_blank" rel="noopener noreferrer">GitHub</a></div></div></div></footer>
+  </body>
+</html>

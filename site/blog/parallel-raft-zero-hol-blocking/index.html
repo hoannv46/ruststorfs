@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Eliminating Head-of-Line Blocking with ParallelRaft — RustStorFS Engineering</title>
+    <meta
+      name="description"
+      content="How RustStorFS replaces serialized Raft replication with a 1,024-entry LBA conflict window and eliminates Placement Groups (PGs) to keep 4K random write P99 latency under 500 µs."
+    />
+    <link rel="canonical" href="https://ruststorfs.com/blog/parallel-raft-zero-hol-blocking/" />
+    <meta property="og:site_name" content="RustStorFS" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://ruststorfs.com/blog/parallel-raft-zero-hol-blocking/" />
+    <meta property="og:title" content="Eliminating Head-of-Line Blocking with ParallelRaft: P99 Write Under 500 µs" />
+    <meta property="og:description" content="Out-of-order LBA conflict tracking (W=1024), Zero-PG Master-Directed Chunk Placement, and 442k 4K Write IOPS in 100% Safe Rust." />
+    <meta property="og:image" content="https://ruststorfs.com/blog/parallel-raft-zero-hol-blocking/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://ruststorfs.com/blog/parallel-raft-zero-hol-blocking/og-image.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        "headline": "Eliminating Head-of-Line Blocking with ParallelRaft: Holding P99 Write Latency Under 500 µs",
+        "datePublished": "2026-12-01",
+        "dateModified": "2026-12-01",
+        "author": { "@type": "Person", "name": "HoanNV" },
+        "publisher": { "@type": "Organization", "name": "RustStorFS", "url": "https://ruststorfs.com/" },
+        "mainEntityOfPage": "https://ruststorfs.com/blog/parallel-raft-zero-hol-blocking/",
+        "image": "https://ruststorfs.com/blog/parallel-raft-zero-hol-blocking/og-image.png"
+      }
+    </script>
+    <link rel="icon" type="image/png" sizes="64x64" href="../../favicon-64.png?v=1" />
+    <link rel="apple-touch-icon" sizes="180x180" href="../../apple-touch-icon.png?v=1" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../../styles.css" />
+    <link rel="stylesheet" href="../blog.css" />
+    <script type="module" src="../../app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="site-logo" href="../../" aria-label="RustStorFS home">
+          <img class="logo-mark" src="../../favicon-64.png?v=1" alt="" width="32" height="32" />
+          <span>ruststorfs</span>
+          <span class="version-pill">v1.3.0</span>
+        </a>
+        <nav class="site-nav" aria-label="Primary">
+          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" /></svg>
+            <span>Menu</span>
+          </button>
+          <ul id="site-menu" class="site-menu" popover="auto">
+            <li><a href="../../#architecture">Architecture</a></li>
+            <li><a href="../../#benchmarks">Benchmarks</a></li>
+            <li><a href="../../#cli">CLI</a></li>
+            <li><a href="../../#ecosystem">K8s &amp; OpenStack</a></li>
+            <li><a href="../../#faq">FAQ</a></li>
+            <li><a href="../" aria-current="page">Blog</a></li>
+            <li><a class="nav-cta" href="https://github.com/ruststorfs/ruststorfs" target="_blank" rel="noopener noreferrer">GitHub Docs &rarr;</a></li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <article>
+        <header class="blog-hero">
+          <div class="container">
+            <div class="article-shell">
+              <nav class="breadcrumb" aria-label="Breadcrumb">
+                <a href="../../">RustStorFS</a><span aria-hidden="true">/</span>
+                <a href="../">Engineering Blog</a><span aria-hidden="true">/</span>
+                <span>ParallelRaft</span>
+              </nav>
+              <h1 class="article-title">Eliminating Head-of-Line Blocking with ParallelRaft: Holding P99 Write Latency Under 500 &micro;s</h1>
+              <p class="article-subtitle">
+                Classic Raft guarantees linearizability by forcing every log entry to commit and apply in strict index
+                order. On NVMe storage clusters handling concurrent checkpoint writes, that serialization turns one
+                slow packet into a cluster-wide P99 latency spike.
+              </p>
+              <div class="article-meta">
+                <span>By <strong>HoanNV</strong> (RustStorFS)</span><span>&middot;</span>
+                <time datetime="2026-12-01">December 1, 2026</time><span>&middot;</span>
+                <span>8 min read</span><span>&middot;</span>
+                <a href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/architecture/06-architecture-comparison-matrix.md" target="_blank" rel="noopener noreferrer">Comparison Matrix &rarr;</a>
+              </div>
+              <div class="article-stat-strip">
+                <div class="stat-pill"><div class="val accent">475 &micro;s</div><div class="lbl">4K Random Write P99</div></div>
+                <div class="stat-pill"><div class="val cyan">442,100</div><div class="lbl">4K Random Write IOPS</div></div>
+                <div class="stat-pill"><div class="val accent">W = 1024</div><div class="lbl">LBA Look-Ahead Window</div></div>
+                <div class="stat-pill"><div class="val emerald">Zero PG</div><div class="lbl">No Rebalance Storms</div></div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <section class="article-body">
+          <div class="container">
+            <div class="prose">
+              <h2>1. The Head-of-Line Trap in Classic Raft</h2>
+              <p>
+                Suppose Worker A writes block range <code>[0..16)</code> of Chunk 101 at log index <code>500</code>,
+                and 10 microseconds later Worker B writes a completely disjoint range <code>[1024..1040)</code> at
+                index <code>501</code>. Under standard Raft, if packet <code>500</code> experiences transient network
+                jitter, entry <code>501</code> cannot be acknowledged or applied until <code>500</code> completes&mdash;even
+                though the two operations touch completely independent NVMe sectors.
+              </p>
+
+              <h2>2. ParallelRaft with a 1,024-Entry Look-Ahead Conflict Window</h2>
+              <p>
+                Inspired by PolarFS (VLDB 2018) and implemented natively in Rust on top of <code>io_uring SQPOLL</code>,
+                RustStorFS tracks active in-flight writes inside a sliding look-ahead conflict window (<code>W = 1024</code>)
+                keyed by <code>(chunk_id, start_block..end_block)</code>:
+              </p>
+              <ul>
+                <li><strong>Non-Overlapping LBA Ranges:</strong> Replicated, committed, and flushed via <code>io_uring</code> completely out-of-order in parallel&mdash;eliminating Head-of-Line blocking.</li>
+                <li><strong>Overlapping LBA Ranges:</strong> Detected instantaneously in the conflict table and strictly serialized in log index order to guarantee linearizable POSIX write semantics.</li>
+                <li><strong>Quorum Resilience:</strong> Survives follower crashes seamlessly with 2/3 quorum commits and zero uncommitted write leaks on recovery.</li>
+              </ul>
+
+              <div class="callout emerald">
+                <p class="callout-title">Why RustStorFS Also Eliminates Placement Groups (PGs)</p>
+                <p>
+                  Block stores like Ceph RBD and Vitastor require Placement Groups because flat LBA spaces have no
+                  Metadata Server. In a distributed file system using 64 MiB chunks, hundreds of terabytes map to only
+                  ~1.5M chunks (~100 MB in MDS RAM). Removing PGs gives RustStorFS direct per-chunk placement, zero
+                  CRUSH rebalance storms when adding NVMe drives, and zero <code>File &rarr; Inode &rarr; Block &rarr; PG &rarr; OSD</code> indirection.
+                </p>
+              </div>
+
+              <h2>3. Measured Write-Path &amp; Sequential Line-Rate Results</h2>
+              <div tabindex="0" role="region" aria-label="ParallelRaft write benchmarks" class="table-wrapper">
+                <table class="data-table">
+                  <thead>
+                    <tr><th scope="col">Workload</th><th scope="col">Measured Result</th><th scope="col">Latency</th><th scope="col">Target SLA</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><th scope="row">fio 4 KiB Random Write</th><td><strong>442,100 IOPS</strong></td><td><strong>P99 475 &micro;s</strong></td><td>&ge; 400k IOPS &middot; P99 &lt; 500 &micro;s</td></tr>
+                    <tr><th scope="row">fio 4 KiB Random Read</th><td><strong>1,085,200 IOPS</strong></td><td><strong>P50 112 &micro;s</strong></td><td>&ge; 1M IOPS &middot; P50 &lt; 150 &micro;s</td></tr>
+                    <tr><th scope="row">fio 128 KiB Sequential Write</th><td><strong>11.77 GB/s</strong></td><td>100GbE Line Rate</td><td>&ge; 11.5 GB/s</td></tr>
+                    <tr><th scope="row">Inline LZ4 Compress / Decompress</th><td><strong>7.8 / 10.3 GB/s</strong></td><td>Per CPU Core</td><td>40%&ndash;60%+ NVMe Savings</td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="cta-box article-cta">
+                <div class="cta-copy">
+                  <h2>Read the full High-Level Design &amp; Comparison Matrix.</h2>
+                  <p>Compare RustStorFS against WekaFS, VAST Data, PolarFS, CephFS, Lustre, and JuiceFS.</p>
+                </div>
+                <div class="hero-actions" style="margin: 0">
+                  <a class="btn btn-primary" href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/architecture/06-architecture-comparison-matrix.md" target="_blank" rel="noopener noreferrer">View Comparison Matrix</a>
+                  <a class="btn btn-secondary" href="../">All Blog Posts</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </article>
+    </main>
+
+    <footer class="site-footer"><div class="container"><div class="footer-inner"><div><strong style="color: var(--text-primary)">RustStorFS</strong> &mdash; The File System That Never Rusts.<br />Copyright &copy; 2026 HoanNV (RustStorFS). All Rights Reserved.</div><div class="footer-links"><a href="../../">Home</a><a href="../">Blog</a><a href="https://github.com/ruststorfs/ruststorfs" target="_blank" rel="noopener noreferrer">GitHub</a></div></div></div></footer>
+  </body>
+</html>

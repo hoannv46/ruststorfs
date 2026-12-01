@@ -3,8 +3,8 @@ Copyright (c) 2026 HoanNV (RustStorFS). All Rights Reserved.
 PROPRIETARY LICENSE — DOCUMENTATION AND TECHNICAL MATERIALS
 
 This repository contains proprietary architecture specifications, technical
-documentation, benchmark reports, diagrams, and related materials ("Materials")
-for the RustStorFS Distributed File System platform.
+documentation, benchmark reports, presentations, diagrams, and related
+materials ("Materials") for the RustStorFS Distributed File System platform.
 
 1. Ownership and Reservation of Rights
 All title, ownership rights, and intellectual property rights in and to the
@@ -42,4 +42,4 @@ FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.
 
 6. Commercial Licensing & Inquiries
 For enterprise evaluation, Proof-of-Concept (POC) access, or commercial
-licensing inquiries, please contact: hoannv46@gmail.com
+licensing inquiries, please contact: contact@ruststorfs.com

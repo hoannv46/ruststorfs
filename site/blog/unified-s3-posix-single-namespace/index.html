@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>One Namespace, Zero Copies: Unified S3 + POSIX/pNFS in Rust — RustStorFS Engineering</title>
+    <meta
+      name="description"
+      content="Why S3-to-POSIX copy pipelines waste 2x NVMe capacity, why S3-backed FUSE wrappers stall GPU clusters at 10-50ms, and how RustStorFS unifies S3 and POSIX over one Inode and Chunk pool."
+    />
+    <link rel="canonical" href="https://ruststorfs.com/blog/unified-s3-posix-single-namespace/" />
+    <meta property="og:site_name" content="RustStorFS" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://ruststorfs.com/blog/unified-s3-posix-single-namespace/" />
+    <meta property="og:title" content="One Namespace, Zero Copies: Unified S3 + POSIX/pNFS in 100% Rust" />
+    <meta property="og:description" content="Single Source of Truth: 1 Namespace, 1 Inode Table, 1 Chunk Pool bridging S3 ETL ingestion and POSIX/PyO3 GPU training with zero duplication." />
+    <meta property="og:image" content="https://ruststorfs.com/blog/unified-s3-posix-single-namespace/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://ruststorfs.com/blog/unified-s3-posix-single-namespace/og-image.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        "headline": "One Namespace, Zero Copies: Designing a Unified S3 + POSIX/pNFS File System in 100% Rust",
+        "datePublished": "2026-12-01",
+        "dateModified": "2026-12-01",
+        "author": { "@type": "Person", "name": "HoanNV" },
+        "publisher": { "@type": "Organization", "name": "RustStorFS", "url": "https://ruststorfs.com/" },
+        "mainEntityOfPage": "https://ruststorfs.com/blog/unified-s3-posix-single-namespace/",
+        "image": "https://ruststorfs.com/blog/unified-s3-posix-single-namespace/og-image.png"
+      }
+    </script>
+    <link rel="icon" type="image/png" sizes="64x64" href="../../favicon-64.png?v=1" />
+    <link rel="apple-touch-icon" sizes="180x180" href="../../apple-touch-icon.png?v=1" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../../styles.css" />
+    <link rel="stylesheet" href="../blog.css" />
+    <script type="module" src="../../app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="site-logo" href="../../" aria-label="RustStorFS home">
+          <img class="logo-mark" src="../../favicon-64.png?v=1" alt="" width="32" height="32" />
+          <span>ruststorfs</span>
+          <span class="version-pill">v1.3.0</span>
+        </a>
+        <nav class="site-nav" aria-label="Primary">
+          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" /></svg>
+            <span>Menu</span>
+          </button>
+          <ul id="site-menu" class="site-menu" popover="auto">
+            <li><a href="../../#architecture">Architecture</a></li>
+            <li><a href="../../#benchmarks">Benchmarks</a></li>
+            <li><a href="../../#cli">CLI</a></li>
+            <li><a href="../../#ecosystem">K8s &amp; OpenStack</a></li>
+            <li><a href="../../#faq">FAQ</a></li>
+            <li><a href="../" aria-current="page">Blog</a></li>
+            <li><a class="nav-cta" href="https://github.com/ruststorfs/ruststorfs" target="_blank" rel="noopener noreferrer">GitHub Docs &rarr;</a></li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <article>
+        <header class="blog-hero">
+          <div class="container">
+            <div class="article-shell">
+              <nav class="breadcrumb" aria-label="Breadcrumb">
+                <a href="../../">RustStorFS</a><span aria-hidden="true">/</span>
+                <a href="../">Engineering Blog</a><span aria-hidden="true">/</span>
+                <span>Unified S3 + POSIX</span>
+              </nav>
+              <h1 class="article-title">One Namespace, Zero Copies: Designing a Unified S3 + POSIX/pNFS File System in 100% Rust</h1>
+              <p class="article-subtitle">
+                AI pipelines live in two incompatible worlds: ETL engineers ingest data over S3 while PyTorch GPU pods
+                require POSIX file paths. Here is how RustStorFS eliminates the copy tax completely.
+              </p>
+              <div class="article-meta">
+                <span>By <strong>HoanNV</strong> (RustStorFS)</span><span>&middot;</span>
+                <time datetime="2026-12-01">December 1, 2026</time><span>&middot;</span>
+                <span>6 min read</span><span>&middot;</span>
+                <a href="https://github.com/ruststorfs/ruststorfs/blob/main/docs/architecture/04-client-and-k8s-csi.md" target="_blank" rel="noopener noreferrer">Client &amp; CSI Spec &rarr;</a>
+              </div>
+              <div class="article-stat-strip">
+                <div class="stat-pill"><div class="val emerald">0 Copies</div><div class="lbl">S3 Ingest &rarr; POSIX Train</div></div>
+                <div class="stat-pill"><div class="val cyan">1 Inode</div><div class="lbl">Shared Namespace &amp; Pool</div></div>
+                <div class="stat-pill"><div class="val accent">112 &micro;s</div><div class="lbl">NVMe P50 vs 10-50ms S3</div></div>
+                <div class="stat-pill"><div class="val emerald">40-60%</div><div class="lbl">Inline LZ4/Zstd Savings</div></div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <section class="article-body">
+          <div class="container">
+            <div class="prose">
+              <h2>1. The Two-World Problem in AI Infrastructure</h2>
+              <p>
+                Every production ML platform hits the same architectural wall: upstream data lakes, Spark/Flink ETL
+                pipelines, and labeling tools speak <strong>Amazon S3</strong> (<code>boto3</code>, <code>aws-cli</code>,
+                <code>rclone</code>), whereas downstream GPU training frameworks (PyTorch, DeepSpeed, Megatron-LM, Ray)
+                expect <strong>POSIX file paths</strong>, directory listings, <code>pread()</code>, and shared
+                <code>ReadWriteMany</code> mounts.
+              </p>
+              <ul>
+                <li><strong>Ceph (RGW + CephFS):</strong> Completely separate namespaces and data pools—forcing cron-driven <code>rsync</code> copies that double raw NVMe spend and congest east-west bandwidth.</li>
+                <li><strong>Object-Backed FUSE Wrappers (JuiceFS / s3fs):</strong> Convenient in cloud, but <code>10&ndash;50 ms</code> object-store median latency starves high-density GPU clusters.</li>
+                <li><strong>Legacy S3-over-POSIX Gateways:</strong> Translating flat S3 key prefixes onto legacy Ext4/XFS directory locks collapses under high concurrency.</li>
+              </ul>
+
+              <h2>2. Single Source of Truth: Peer Frontends Over One Core</h2>
+              <p>
+                In RustStorFS, neither S3 nor POSIX is bolted on as a second-class translator. Both the
+                <strong>S3 Object Storage Gateway</strong> (<code>s3s</code> + <code>Hyper 1.x</code>) and every POSIX
+                interface (<code>fuse-uring</code>, Kubernetes CSI <code>RWX</code>, Micro-pNFS RFC 8435, and native
+                <code>PyO3</code>) are peer frontends speaking to the exact same MDS Inode Table and DataNode 64 MiB
+                chunk pool:
+              </p>
+              <pre><code>  S3 Clients (boto3, Spark, aws-cli)      GPU Pods (PyTorch PyO3, FUSE, CSI RWX, pNFS)
+                  │                                            │
+                  ▼                                            ▼
+     ruststorfs S3 Gateway (HTTP/REST)            ruststorfs FUSE / pNFS / Native SDK
+                  └────────────────────┬───────────────────────┘
+                                       ▼
+                Unified RustStorFS Client Core (1 Namespace · 1 Inode · 1 Chunk Pool)
+                                       │
+                  ┌────────────────────┴───────────────────────┐
+                  ▼                                            ▼
+         MDS (64-Shard In-Memory)               DataNodes (io_uring + ParallelRaft + LZ4/EC)</code></pre>
+
+              <h2>3. Atomic Consistency Across Protocols</h2>
+              <p>
+                When a data engineer completes a <code>PutObject</code> or <code>CompleteMultipartUpload</code> in
+                bucket <code>s3://training-corpora/imagenet/batch_01.tar</code>, the gateway commits standard Inodes
+                and XXH3-64 ETags directly into MDS Raft WAL. Within the next millisecond, a Kubernetes PyTorch pod
+                mounting the same volume via CSI <code>RWX</code> opens
+                <code>/mnt/training-corpora/imagenet/batch_01.tar</code> at full NVMe Direct I/O speed—with zero
+                staging jobs, zero duplicated terabytes, and full WORM snapshot immutability for training
+                reproducibility.
+              </p>
+
+              <div class="cta-box article-cta">
+                <div class="cta-copy">
+                  <h2>Deploy the Kubernetes CSI + PyTorch DDP Kit.</h2>
+                  <p>Explore our Apache-2.0 Helm Chart, RWX StorageClass, and Grafana Multi-Tenancy Dashboard.</p>
+                </div>
+                <div class="hero-actions" style="margin: 0">
+                  <a class="btn btn-primary" href="https://github.com/ruststorfs/deploy" target="_blank" rel="noopener noreferrer">View ruststorfs/deploy</a>
+                  <a class="btn btn-secondary" href="../">All Blog Posts</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </article>
+    </main>
+
+    <footer class="site-footer"><div class="container"><div class="footer-inner"><div><strong style="color: var(--text-primary)">RustStorFS</strong> &mdash; The File System That Never Rusts.<br />Copyright &copy; 2026 HoanNV (RustStorFS). All Rights Reserved.</div><div class="footer-links"><a href="../../">Home</a><a href="../">Blog</a><a href="https://github.com/ruststorfs/ruststorfs" target="_blank" rel="noopener noreferrer">GitHub</a></div></div></div></footer>
+  </body>
+</html>
